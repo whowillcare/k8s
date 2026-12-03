@@ -1,0 +1,24 @@
+# Example: Let's Encrypt DNS-01 ACME Solver using Cloudflare
+# Supports wildcard certificates (*.yourdomain.com) and clusters behind NAT / CGNAT / firewalls.
+#
+# Prerequisite: Create secret with your Cloudflare API Token:
+# kubectl create secret generic cloudflare-api-token-secret \
+#   --namespace cert-manager \
+#   --from-literal=api-token="YOUR_CLOUDFLARE_API_TOKEN"
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-dns-prod
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: admin@example.com
+    privateKeySecretRef:
+      name: letsencrypt-dns-prod-account-key
+    solvers:
+    - dns01:
+        cloudflare:
+          apiTokenSecretRef:
+            name: cloudflare-api-token-secret
+            key: api-token

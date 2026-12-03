@@ -1,0 +1,8 @@
+# ==============================================================================
+# Container Build & Packaging Directives
+# Location: ./examples/instance2-local-build/package.yaml
+# ==============================================================================
+location: .
+images:
+  - name: instance2-local-build
+    path: .

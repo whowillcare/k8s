@@ -1,0 +1,51 @@
+# ==============================================================================
+# Kubernetes & K3s Platform - Git Ignore Rules
+# Location: ./.gitignore
+# ==============================================================================
+
+# --- Node Inventory & Environment Secrets ---
+config/nodes.env
+config/*.env
+!config/*.env.example
+
+# --- Cluster Authentication & Credentials ---
+config/kubeconfig.yaml
+config/kubeconfig*.yaml
+kubeconfig
+*.kubeconfig
+
+# --- Certificates, Private Keys, & PKI Artifacts ---
+config/certs/
+*.key
+*.pem
+*.crt
+*.csr
+*.p12
+*.pfx
+
+# --- Administrative SSH Keypairs ---
+id_rsa*
+id_ed25519*
+*_id_rsa*
+*_id_ed25519*
+*_ed25519*
+config/ssh/
+!*.example
+
+# --- Local Repository Caches & Build Artifacts ---
+.cache/
+.last_built_image
+scratch/
+tmp/
+/dist/
+/build/
+
+# --- Editor & OS Metadata ---
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+*.log

@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: instance1-as-is
+  namespace: default
+  labels:
+    app: instance1-as-is
+    tier: frontend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: instance1-as-is
+  template:
+    metadata:
+      labels:
+        app: instance1-as-is
+        tier: frontend
+    spec:
+      containers:
+      - name: web
+        # As-Is upstream image: runs directly without any local build or registry push
+        image: node:20-alpine
+        command: ["node", "-e"]
+        args:
+        - |
+          const http = require('http');
+          const PORT = process.env.PORT || 3000;
+          const NODE_NAME = process.env.NODE_NAME || 'node';
+          const POD_NAME = process.env.POD_NAME || 'pod';
+          http.createServer((req, res) => {
+            if (req.url === '/healthz') {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              return res.end(JSON.stringify({ status: 'ok', type: 'as-is-upstream' }));
+            }
+            const clientIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+            const host = req.headers['x-forwarded-host'] || req.headers['host'];
+            const html = `<!DOCTYPE html><html><body style="font-family:sans-serif;background:#0f172a;color:#f8fafc;padding:30px;"><div style="background:#1e293b;padding:24px;border-radius:10px;max-width:700px;margin:auto;border:1px solid #334155;"><h2 style="color:#38bdf8;margin-top:0;">Instance 1: As-Is Web Service</h2><p style="color:#94a3b8;">Running standard upstream <code>node:20-alpine</code> (no local build step required).</p><p><strong>Client Remote IP:</strong> ${clientIp}</p><p><strong>Host Domain:</strong> ${host}</p><p><strong>Pod Instance:</strong> ${POD_NAME} on <strong>${NODE_NAME}</strong></p></div></body></html>`;
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+            res.end(html);
+          }).listen(PORT, '0.0.0.0', () => console.log('Instance 1 running on ' + PORT));
+        ports:
+        - containerPort: 3000
+          name: http
+        env:
+        - name: PORT
+          value: "3000"
+        - name: NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 3000
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 3000
+          initialDelaySeconds: 3
+          periodSeconds: 5

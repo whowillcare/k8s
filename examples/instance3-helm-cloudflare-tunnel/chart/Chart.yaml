@@ -1,0 +1,6 @@
+apiVersion: v2
+name: tunnel-demo
+description: Helm chart for the on-demand build + Cloudflare Tunnel internal service demo
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

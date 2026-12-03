@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-pvc
+  namespace: default
+  labels:
+    app: postgresql
+    app.kubernetes.io/name: postgresql
+spec:
+  accessModes:
+    # ReadWriteOnce: Dedicated high-performance block storage volume for the database engine
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 5Gi

@@ -1,0 +1,253 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Unified Platform CLI Wrapper (k8s-ctl)
+# Location: ./bin/k8s-ctl
+# ==============================================================================
+
+set -eo pipefail
+
+# Resolve symlinks so PROJECT_ROOT works even when invoked via symlinks (e.g. /usr/local/bin/k8s-ctl)
+SOURCE="${BASH_SOURCE[0]}"
+while [ -h "${SOURCE}" ]; do
+  DIR="$(cd -P "$(dirname "${SOURCE}")" && pwd)"
+  SOURCE="$(readlink "${SOURCE}")"
+  [[ ${SOURCE} != /* ]] && SOURCE="${DIR}/${SOURCE}"
+done
+BIN_DIR="$(cd -P "$(dirname "${SOURCE}")" && pwd)"
+PROJECT_ROOT="$(cd -P "${BIN_DIR}/.." && pwd)"
+
+# shellcheck disable=SC1091
+source "${PROJECT_ROOT}/scripts/common/utils.sh"
+
+show_main_help() {
+  banner
+  cat << EOF
+Usage: $(basename "$0") <subsystem> <command> [options]
+
+Subsystems & Commands:
+
+  setup
+    discovery             Run node discovery, hardware probes & K8s vs K3s sizing
+    access                Deploy SSH Ed25519 keys and configure passwordless sudoers
+    prereqs               Configure swap, kernel modules, sysctl, containerd, and iSCSI
+    bootstrap             Bootstrap primary control-plane and join worker nodes
+    manager [node]        Setup dedicated manager node (enforces NoSchedule taint & admin tools)
+    all                   Execute full setup pipeline (discovery -> access -> prereqs -> bootstrap)
+
+  storage
+    deploy                Deploy Longhorn distributed block storage and default StorageClass
+
+  registry
+    deploy                Deploy local container registry (Harbor or Registry v2) with PVC
+    prune [options]       Prune untagged images, enforce tag retention, or run garbage collection
+
+  ingress
+    deploy [options]      Deploy/upgrade F5 NGINX Ingress Controller & Cert-Manager (--version <ver>)
+    zones                 Configure Dual-Zone Ingress (F5 Policy CRDs: Private mTLS/IP vs Public Web)
+    acme [options]        Configure Let's Encrypt ACME ClusterIssuers (HTTP-01 & DNS-01)
+    client-cert <name>    Generate authorized mTLS client certificate for private dashboards
+    acl <action>          Manage Ingress access control: list, get, set, add-ip, remove-ip, set-mtls
+    tunnel <action>       Manage Cloudflare Tunnel & DNS (alias for 'k8s-ctl tunnel')
+
+  tunnel
+    check                 Verify Cloudflare API token, account, and accessible DNS zones
+    init [options]        Create/reuse Cloudflare Tunnel and deploy cloudflared connector
+    expose <host> <svc>   Route hostname via tunnel to internal K8s service & create DNS CNAME
+    modify <host> [opts]  Modify tunnel route (service, port, path, or rename DNS with --to-dns)
+    unexpose|remove <h>   Remove tunnel route and DNS CNAME record
+    list | status         Show cloudflared pods, tunnel ID, and active routes
+    delete [options]      Remove cloudflared deployment and delete Cloudflare Tunnel
+
+  expose <svc> <dns>      Expose a running K8s service directly to a Cloudflare DNS hostname
+    add <svc> <dns>       Expose K8s service (auto-detects port, auto-inits cloudflared)
+    modify <dns> [opts]   Modify target service, port, path, or rename DNS (--to-dns)
+    remove <dns>          Remove tunnel route and Cloudflare DNS CNAME
+    list                  List currently exposed services and DNS routes
+
+  pod <action> [regex]    Regex pod operations: logs, exec, cp, describe, restart, delete
+                          Options: -n <namespace-regex>, -A (all namespaces), -a (all pods), -f (follow logs)
+
+  node
+    add <node-spec>       Expand cluster: provision & join a new node (e.g. IP:HOSTNAME:worker)
+    remove <node>         Shrink cluster: safely cordon, drain, reset, and delete node
+    list                  List current nodes & synchronize with ./config/nodes.env
+    exec [args]           Run OS-level command across worker or control-plane nodes
+                          Options: --workers, --control-plane, --all, -r <regex>
+
+  build <dir> [options]   Build container image, bump SemVer, and push to local registry
+                          Options: --bump <patch|minor|major>, --git-sha, --tag <val>
+
+  deploy <dir|git-url>    Deploy local folder or Git repo (Kustomize or Helm + on-demand build + tunnel)
+                          Options: -o <overlay>, -n <namespace>, --build, --skip-build, --tunnel, --no-tunnel, --hostname <fqdn>
+
+  undeploy <dir|git-url>  Remove Kustomize/Helm resources and Cloudflare Tunnel routes
+                          Options: -o <overlay>, -n <namespace>, --keep-tunnel, --hostname <fqdn>
+
+Examples:
+  $(basename "$0") setup discovery
+  $(basename "$0") pod logs -n "spider.*" "parser.*"
+  $(basename "$0") pod logs -n "mariadb.*" -a --tail 50
+  $(basename "$0") pod exec -n ".*" "redis.*" -- sh
+  $(basename "$0") pod cp "spider.*" in ./local.txt /tmp/remote.txt
+
+  $(basename "$0") node exec --workers -- "uptime"
+  $(basename "$0") build ./apps/auth-service --bump patch
+  $(basename "$0") deploy ./apps/auth-service --overlay prod --build
+  $(basename "$0") undeploy ./apps/auth-service --overlay prod
+  $(basename "$0") expose my-svc app.example.com -n default
+EOF
+}
+
+SUBSYSTEM="${1:-}"
+shift || true
+
+case "${SUBSYSTEM}" in
+  setup)
+    CMD="${1:-all}"
+    shift || true
+    case "${CMD}" in
+      discovery) "${PROJECT_ROOT}/scripts/setup/01_discovery.sh" "$@" ;;
+      access)    "${PROJECT_ROOT}/scripts/setup/02_access.sh" "$@" ;;
+      prereqs)   "${PROJECT_ROOT}/scripts/setup/03_prereqs.sh" "$@" ;;
+      bootstrap) "${PROJECT_ROOT}/scripts/setup/04_bootstrap.sh" "$@" ;;
+      manager)   "${PROJECT_ROOT}/scripts/setup/06_setup_manager.sh" "$@" ;;
+      all)
+        "${PROJECT_ROOT}/scripts/setup/01_discovery.sh"
+        "${PROJECT_ROOT}/scripts/setup/02_access.sh"
+        "${PROJECT_ROOT}/scripts/setup/03_prereqs.sh"
+        "${PROJECT_ROOT}/scripts/setup/04_bootstrap.sh"
+        ;;
+      -h|--help)
+        echo "Usage: $(basename "$0") setup [discovery|access|prereqs|bootstrap|manager|all]"
+        exit 0
+        ;;
+      *)
+        log_error "Unknown setup command: ${CMD}"
+        show_main_help
+        exit 1
+        ;;
+    esac
+    ;;
+
+  storage)
+    CMD="${1:-deploy}"
+    shift || true
+    case "${CMD}" in
+      deploy) "${PROJECT_ROOT}/scripts/storage/deploy_longhorn.sh" "$@" ;;
+      -h|--help)
+        echo "Usage: $(basename "$0") storage [deploy]"
+        exit 0
+        ;;
+      *)
+        log_error "Unknown storage command: ${CMD}"
+        exit 1
+        ;;
+    esac
+    ;;
+
+  registry)
+    CMD="${1:-list}"
+    shift || true
+    case "${CMD}" in
+      deploy)       "${PROJECT_ROOT}/scripts/registry/deploy_registry.sh" "$@" ;;
+      list|ls)      "${PROJECT_ROOT}/scripts/registry/registry_prune.sh" --list "$@" ;;
+      info|status)  "${PROJECT_ROOT}/scripts/registry/registry_prune.sh" --info "$@" ;;
+      delete|rm)    "${PROJECT_ROOT}/scripts/registry/registry_prune.sh" --delete "$@" ;;
+      gc)           "${PROJECT_ROOT}/scripts/registry/registry_prune.sh" --gc "$@" ;;
+      prune)        "${PROJECT_ROOT}/scripts/registry/registry_prune.sh" "$@" ;;
+      ui)           "${PROJECT_ROOT}/scripts/registry/registry_prune.sh" --ui "$@" ;;
+      -h|--help)
+        echo "Usage: $(basename "$0") registry [list|info|delete <repo:tag>|gc|prune|ui|deploy]"
+        exit 0
+        ;;
+      *)
+        "${PROJECT_ROOT}/scripts/registry/registry_prune.sh" "${CMD}" "$@"
+        ;;
+    esac
+    ;;
+
+  ingress)
+    CMD="${1:-deploy}"
+    shift || true
+    case "${CMD}" in
+      deploy)      "${PROJECT_ROOT}/scripts/ingress/deploy_ingress.sh" "$@" ;;
+      zones)       "${PROJECT_ROOT}/scripts/ingress/setup_zones.sh" "$@" ;;
+      acme|issuer) "${PROJECT_ROOT}/scripts/ingress/setup_acme.sh" "$@" ;;
+      client-cert) "${PROJECT_ROOT}/scripts/ingress/gen_client_cert.sh" "$@" ;;
+      acl)         "${PROJECT_ROOT}/scripts/ingress/manage_acl.sh" "$@" ;;
+      tunnel)      "${PROJECT_ROOT}/scripts/ingress/manage_tunnel.sh" "$@" ;;
+      -h|--help)
+        echo "Usage: $(basename "$0") ingress [deploy|zones|acme [options]|client-cert <name>|acl <action>|tunnel <action>]"
+        exit 0
+        ;;
+      *)
+        log_error "Unknown ingress command: ${CMD}"
+        exit 1
+        ;;
+    esac
+    ;;
+
+  tunnel)
+    "${PROJECT_ROOT}/scripts/ingress/manage_tunnel.sh" "$@"
+    ;;
+
+  expose)
+    "${PROJECT_ROOT}/scripts/ingress/expose_service.sh" "$@"
+    ;;
+
+  pod)
+    "${PROJECT_ROOT}/scripts/helper/k8s_pod.sh" "$@"
+    ;;
+
+  node)
+    SUBCMD="${1:-}"
+    case "${SUBCMD}" in
+      add)
+        shift
+        "${PROJECT_ROOT}/scripts/setup/05_scale_nodes.sh" add "$@"
+        ;;
+      remove|rm|del)
+        shift
+        "${PROJECT_ROOT}/scripts/setup/05_scale_nodes.sh" remove "$@"
+        ;;
+      list|ls)
+        shift
+        "${PROJECT_ROOT}/scripts/setup/05_scale_nodes.sh" list "$@"
+        ;;
+      exec)
+        shift
+        "${PROJECT_ROOT}/scripts/helper/node_exec.sh" "$@"
+        ;;
+      -h|--help)
+        echo "Usage: $(basename "$0") node [add|remove|list|exec] [options]"
+        exit 0
+        ;;
+      *)
+        "${PROJECT_ROOT}/scripts/helper/node_exec.sh" "$@"
+        ;;
+    esac
+    ;;
+
+  build)
+    "${PROJECT_ROOT}/scripts/build/build_image.sh" "$@"
+    ;;
+
+  deploy)
+    "${PROJECT_ROOT}/scripts/deploy/deploy_app.sh" "$@"
+    ;;
+
+  undeploy)
+    "${PROJECT_ROOT}/scripts/deploy/undeploy_app.sh" "$@"
+    ;;
+
+  -h|--help|"")
+    show_main_help
+    exit 0
+    ;;
+
+  *)
+    log_error "Unknown subsystem: ${SUBSYSTEM}"
+    show_main_help
+    exit 1
+    ;;
+esac

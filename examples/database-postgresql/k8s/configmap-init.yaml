@@ -1,0 +1,45 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init-sql
+  namespace: default
+  labels:
+    app: postgresql
+    app.kubernetes.io/name: postgresql
+data:
+  01-init-schema.sql: |
+    -- =========================================================================
+    -- PostgreSQL Initialization Script
+    -- Executed automatically on first container startup by /docker-entrypoint-initdb.d
+    -- =========================================================================
+
+    CREATE TABLE IF NOT EXISTS cluster_nodes (
+        id SERIAL PRIMARY KEY,
+        hostname VARCHAR(64) NOT NULL UNIQUE,
+        role VARCHAR(32) NOT NULL,
+        ip_address VARCHAR(45) NOT NULL,
+        status VARCHAR(20) DEFAULT 'Ready',
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS application_events (
+        event_id SERIAL PRIMARY KEY,
+        service_name VARCHAR(64) NOT NULL,
+        event_type VARCHAR(32) NOT NULL,
+        payload JSONB,
+        recorded_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    );
+
+    -- Seed Initial Topology Records (sample RFC 5737 documentation IPs)
+    INSERT INTO cluster_nodes (hostname, role, ip_address, status)
+    VALUES 
+        ('node-01', 'control-plane+worker', '192.0.2.11', 'Ready'),
+        ('node-02', 'worker', '192.0.2.12', 'Ready'),
+        ('node-03', 'worker', '192.0.2.13', 'Ready')
+    ON CONFLICT (hostname) DO NOTHING;
+
+    -- Seed Sample Microservice Event
+    INSERT INTO application_events (service_name, event_type, payload)
+    VALUES 
+        ('system-init', 'CLUSTER_BOOTSTRAP', '{"version": "1.0.0", "storage": "longhorn", "rwx": true}'::jsonb),
+        ('instance2-service', 'REPLICA_SYNC', '{"nodes": ["node-01", "node-02", "node-03"], "status": "active"}'::jsonb);

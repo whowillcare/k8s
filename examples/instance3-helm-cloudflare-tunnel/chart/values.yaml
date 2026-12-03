@@ -1,0 +1,28 @@
+replicaCount: 1
+
+# Inherited automatically from ./config/nodes.env (REGISTRY_HOST:REGISTRY_PORT)
+# via `k8s-ctl deploy` (--set global.imageRegistry=...). Leave empty in Git.
+global:
+  imageRegistry: ""
+
+image:
+  registry: ""
+  repository: library/tunnel-demo
+  tag: v0.1.0
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8080
+
+app:
+  title: "K8s Helm + Cloudflare Tunnel Demo"
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 250m
+    memory: 128Mi

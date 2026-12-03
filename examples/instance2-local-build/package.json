@@ -1,0 +1,9 @@
+{
+  "name": "instance2-local-build",
+  "version": "0.1.0",
+  "description": "Locally built containerized web service",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

@@ -1,0 +1,29 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: instance2-local-build-ingress
+  namespace: default
+  annotations:
+    # 1. Reverse Proxy Setup (F5 NGINX Ingress Controller annotations)
+    nginx.org/redirect-to-https: "true"
+    nginx.org/client-max-body-size: "10m"
+    nginx.org/proxy-connect-timeout: "10s"
+    nginx.org/proxy-read-timeout: "60s"
+    nginx.org/proxy-buffering: "true"
+spec:
+  ingressClassName: "nginx"
+  tls:
+  - hosts:
+    - local-build.mgmt.local
+    secretName: instance2-local-build-tls
+  rules:
+  - host: local-build.mgmt.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: instance2-local-build
+            port:
+              number: 80

@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: instance2-shared-pvc
+  namespace: default
+spec:
+  accessModes:
+    # ReadWriteMany allows multiple replicas on different worker nodes to mount and write concurrently
+    - ReadWriteMany
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 2Gi

@@ -1,0 +1,41 @@
+# ==============================================================================
+# Declarative Package: On-Demand Docker Build + Helm Deploy + Cloudflare Tunnel
+# Location: ./examples/instance3-helm-cloudflare-tunnel/package.yaml
+# ==============================================================================
+location: .
+project: library
+
+# On-demand container build:
+#   - Checks local registry for the tag in ./VERSION (v0.1.0).
+#   - Builds & pushes automatically if missing; skips rebuild if already present.
+#   - Pass '--build' to k8s-ctl deploy to force a rebuild anytime.
+build:
+  on_demand: true
+  bump: none
+
+images:
+  - name: tunnel-demo
+    path: .
+    helm_image_key: image
+
+# Helm chart deployment into an isolated namespace (internal ClusterIP only)
+deploy:
+  type: helm
+  namespace: tunnel-demo
+  helm:
+    release: tunnel-demo
+    chart: ./chart
+    values:
+      - ./chart/values.yaml
+    create_namespace: true
+    wait: true
+    timeout: 5m
+
+# Cloudflare Tunnel & DNS automation (reads CF_API_TOKEN & CF_DOMAIN from ./config/dns.env)
+tunnel:
+  enabled: true
+  namespace: cloudflared
+  replicas: 2
+  expose:
+    - hostname: "tunnel-demo.${CF_DOMAIN}"
+      service: "http://tunnel-demo.tunnel-demo.svc.cluster.local:80"

@@ -1,0 +1,9 @@
+{
+  "name": "instance3-helm-cloudflare-tunnel",
+  "version": "0.1.0",
+  "description": "Demo app deployed via on-demand Docker build + Helm + Cloudflare Tunnel",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

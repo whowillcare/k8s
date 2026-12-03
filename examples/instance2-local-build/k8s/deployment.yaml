@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: instance2-local-build
+  namespace: default
+  labels:
+    app: instance2-local-build
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: instance2-local-build
+  template:
+    metadata:
+      labels:
+        app: instance2-local-build
+    spec:
+      containers:
+      - name: web
+        # Generic image placeholder: overridden dynamically by Kustomize (kustomization.yaml)
+        image: instance2-local-build:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        - name: PORT
+          value: "8080"
+        - name: NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: POD_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 250m
+            memory: 128Mi
+        volumeMounts:
+        # 1. Shared Configuration Mount (Read-Only ConfigMap)
+        - name: config-volume
+          mountPath: /app/config
+          readOnly: true
+        # 2. Shared Persistent Volume Mount (Longhorn ReadWriteMany RWX)
+        - name: shared-data-volume
+          mountPath: /app/shared-data
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8080
+          initialDelaySeconds: 3
+          periodSeconds: 5
+      volumes:
+      # Mounted ConfigMap: provides shared application settings across all replicas
+      - name: config-volume
+        configMap:
+          name: instance2-config
+      # Longhorn RWX Volume: shared concurrent read/write filesystem across all replicas
+      - name: shared-data-volume
+        persistentVolumeClaim:
+          claimName: instance2-shared-pvc

@@ -1,0 +1,36 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: instance1-as-is-ingress
+  namespace: default
+  annotations:
+    # 1. Access Control: Source IP Whitelist
+    nginx.ingress.kubernetes.io/whitelist-source-range: "192.168.0.0/16,10.0.0.0/8,127.0.0.1/32"
+
+    # 2. Access Control: Mutual TLS (mTLS) - use same namespace secret
+    nginx.ingress.kubernetes.io/auth-tls-secret: "default/management-ca-secret"
+    nginx.ingress.kubernetes.io/auth-tls-verify-client: "on"
+    nginx.ingress.kubernetes.io/auth-tls-verify-depth: "1"
+
+    # 3. Reverse Proxy settings
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "20m"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "15"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+spec:
+  ingressClassName: "nginx"
+  tls:
+  - hosts:
+    - as-is.mgmt.local
+    secretName: instance1-as-is-tls
+  rules:
+  - host: as-is.mgmt.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: instance1-as-is
+            port:
+              number: 80

@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: instance2-config
+  namespace: default
+data:
+  app-settings.json: |
+    {
+      "applicationName": "Instance 2 Enterprise Service",
+      "clusterTier": "production-edge",
+      "sharedStoragePath": "/app/shared-data",
+      "features": {
+        "multiReplicaSync": true,
+        "sharedPersistentVolume": true,
+        "auditLogging": true
+      },
+      "rateLimitPerSec": 25,
+      "cacheTtlSeconds": 300
+    }

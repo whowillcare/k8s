@@ -1,0 +1,31 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sample-app-tls-ingress
+  namespace: default
+  annotations:
+    # 1. Direct cert-manager to automatically issue and manage the TLS certificate
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    # Alternatively use staging during initial setup and testing:
+    # cert-manager.io/cluster-issuer: "letsencrypt-staging"
+
+    # 2. F5 NGINX Ingress Controller configuration
+    nginx.org/redirect-to-https: "true"
+spec:
+  ingressClassName: "nginx"
+  tls:
+  - hosts:
+    - app.example.com
+    # cert-manager will store the signed certificate and private key in this secret:
+    secretName: app-example-tls
+  rules:
+  - host: app.example.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: app-service
+            port:
+              number: 80

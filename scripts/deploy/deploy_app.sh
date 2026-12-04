@@ -24,6 +24,9 @@ EXPLICIT_BUILD=""
 TUNNEL_OVERRIDE=""
 HOSTNAME_OVERRIDE=""
 ENV_FILE=""
+HELM_VALUE_FILES=()
+HELM_SET_ARGS=()
+HELM_SET_STRING_ARGS=()
 CACHE_DIR="${PROJECT_ROOT}/.cache/repos"
 
 show_usage() {
@@ -41,6 +44,9 @@ Options:
   -b, --branch <branch>   Git branch to check out (default: 'main')
   -o, --overlay <name>    Kustomize overlay (or Helm values-<name>.yaml)
   -n, --namespace <ns>    Target Kubernetes namespace
+  -f, --values <file>     Extra Helm values file (repeatable, e.g. values.override.yaml)
+  --set <key=val>         Override Helm value on CLI (repeatable)
+  --set-string <key=val>  Override Helm string value on CLI (repeatable)
   --build                 Force container image build and push before deploying
   --skip-build            Skip image build even if Dockerfile is detected
   --tunnel                Force Cloudflare Tunnel + DNS exposure after deploy
@@ -52,7 +58,7 @@ Options:
 Examples:
   $(basename "$0") ./examples/instance2-local-build --build
   $(basename "$0") ./examples/instance3-helm-cloudflare-tunnel
-  $(basename "$0") ./examples/instance3-helm-cloudflare-tunnel --hostname demo.example.com
+  $(basename "$0") ~/Projects/freellmapi -f ./values.override.yaml --set env.PORT=3001
   $(basename "$0") https://github.com/myorg/web-service.git --branch main -o staging
 EOF
 }
@@ -78,6 +84,18 @@ parse_args() {
         ;;
       -n|--namespace)
         NAMESPACE="$2"
+        shift 2
+        ;;
+      -f|--values)
+        HELM_VALUE_FILES+=("$2")
+        shift 2
+        ;;
+      --set)
+        HELM_SET_ARGS+=("$2")
+        shift 2
+        ;;
+      --set-string)
+        HELM_SET_STRING_ARGS+=("$2")
         shift 2
         ;;
       --build)
@@ -169,6 +187,134 @@ resolve_expected_tag() {
   fi
 }
 
+# Detect whether CLI --set/--set-string or override YAML files specify an external image/registry
+detect_external_image_override() {
+  local work_dir="$1"
+  local resolved_pkg_root="$2"
+  local pkg_json="$3"
+  local reg_endpoint="$4"
+
+  local img_keys=("image")
+  if [[ -n "${pkg_json}" && "${pkg_json}" != "{}" ]]; then
+    while IFS= read -r hk; do
+      if [[ -n "${hk}" && " ${img_keys[*]} " != *" ${hk} "* ]]; then
+        img_keys+=("${hk}")
+      fi
+    done < <(jq -r '.images[]?.helm_image_key // empty' <<< "${pkg_json}" 2>/dev/null || true)
+  fi
+
+  # 1. Check CLI --set and --set-string arguments
+  local set_item
+  for set_item in "${HELM_SET_ARGS[@]}" "${HELM_SET_STRING_ARGS[@]}"; do
+    [[ "${set_item}" != *=* ]] && continue
+    local k="${set_item%%=*}"
+    local v="${set_item#*=}"
+    v="${v#\"}"; v="${v%\"}"; v="${v#\'}"; v="${v%\'}"
+    [[ -z "${v}" ]] && continue
+
+    if [[ "${k}" == "global.imageRegistry" && "${v}" != "${reg_endpoint}" ]]; then
+      echo "${v}"
+      return 0
+    fi
+
+    local ik
+    for ik in "${img_keys[@]}"; do
+      if [[ "${k}" == "${ik}.registry" && "${v}" != "${reg_endpoint}" ]]; then
+        echo "${v}"
+        return 0
+      fi
+      if [[ "${k}" == "${ik}.repository" && "${v}" == */* ]]; then
+        local first_seg="${v%%/*}"
+        if [[ ("${first_seg}" == *.* || "${first_seg}" == *:* || "${first_seg}" == "localhost") && "${first_seg}" != "${reg_endpoint}" ]]; then
+          echo "${v}"
+          return 0
+        fi
+      fi
+    done
+  done
+
+  # 2. Check -f/--values override files and auto-detected values.override.yaml
+  local chart_path=""
+  if [[ -n "${pkg_json}" && "${pkg_json}" != "{}" ]]; then
+    local cfg_chart
+    cfg_chart="$(jq -r '.deploy.helm.chart // empty' <<< "${pkg_json}" 2>/dev/null || true)"
+    if [[ -n "${cfg_chart}" && ! "${cfg_chart}" =~ ^oci:// ]]; then
+      if [[ -d "${work_dir}/${cfg_chart}" ]]; then
+        chart_path="$(cd "${work_dir}/${cfg_chart}" && pwd)"
+      elif [[ -d "${resolved_pkg_root}/${cfg_chart}" ]]; then
+        chart_path="$(cd "${resolved_pkg_root}/${cfg_chart}" && pwd)"
+      fi
+    fi
+  fi
+
+  local yaml_files=()
+  local cand_ov
+  for cand_ov in "${work_dir}/values.override.yaml" "${chart_path:+${chart_path}/values.override.yaml}"; do
+    [[ -n "${cand_ov}" && -f "${cand_ov}" ]] && yaml_files+=("${cand_ov}")
+  done
+  local vf
+  for vf in "${HELM_VALUE_FILES[@]}"; do
+    if [[ -f "${vf}" ]]; then
+      yaml_files+=("${vf}")
+    elif [[ -f "${work_dir}/${vf}" ]]; then
+      yaml_files+=("${work_dir}/${vf}")
+    elif [[ -n "${chart_path}" && -f "${chart_path}/${vf}" ]]; then
+      yaml_files+=("${chart_path}/${vf}")
+    fi
+  done
+
+  if [[ ${#yaml_files[@]} -gt 0 ]]; then
+    local ext_from_yaml
+    ext_from_yaml="$(python3 -c '
+import sys, yaml
+
+reg_endpoint = sys.argv[1]
+keys_csv = sys.argv[2]
+img_keys = [k for k in keys_csv.split(",") if k]
+files = sys.argv[3:]
+
+def get_path(d, path):
+    cur = d
+    for part in path.split("."):
+        if not isinstance(cur, dict) or part not in cur:
+            return None
+        cur = cur[part]
+    return cur
+
+for path in files:
+    try:
+        with open(path, "r") as f:
+            data = yaml.safe_load(f) or {}
+    except Exception:
+        continue
+    if not isinstance(data, dict):
+        continue
+    greg = str(get_path(data, "global.imageRegistry") or "").strip()
+    if greg and greg != reg_endpoint:
+        print(greg)
+        sys.exit(0)
+    for ik in img_keys:
+        reg = str(get_path(data, f"{ik}.registry") or "").strip()
+        if reg and reg != reg_endpoint:
+            print(reg)
+            sys.exit(0)
+        repo = str(get_path(data, f"{ik}.repository") or "").strip()
+        if "/" in repo:
+            first = repo.split("/", 1)[0]
+            if ("." in first or ":" in first or first == "localhost") and first != reg_endpoint:
+                print(repo)
+                sys.exit(0)
+sys.exit(1)
+' "${reg_endpoint}" "$(IFS=,; echo "${img_keys[*]}")" "${yaml_files[@]}" 2>/dev/null || true)"
+    if [[ -n "${ext_from_yaml}" ]]; then
+      echo "${ext_from_yaml}"
+      return 0
+    fi
+  fi
+
+  return 1
+}
+
 # Run container image build (supports on-demand registry check when build.on_demand: true)
 execute_build_phase() {
   local work_dir="$1"
@@ -192,6 +338,7 @@ execute_build_phase() {
 
   local should_build=false
   local bump_args=()
+  local ext_override=""
 
   if [[ "${EXPLICIT_BUILD}" == "false" ]]; then
     log_info "Skipping container image build (--skip-build)."
@@ -203,6 +350,9 @@ execute_build_phase() {
     elif [[ "${build_bump}" != "none" ]]; then
       bump_args=(--bump patch)
     fi
+  elif ext_override="$(detect_external_image_override "${work_dir}" "${resolved_pkg_root}" "${pkg_json}" "${reg_endpoint}")"; then
+    log_info "External image override detected (${ext_override}); skipping local build (use --build to force rebuild)."
+    return 0
   elif [[ "${on_demand}" == "true" && "${has_package_yaml}" == "true" ]]; then
     local img_count all_present=true existing_refs=()
     img_count="$(jq -r '.images | length' <<< "${pkg_json}")"
@@ -338,6 +488,47 @@ deploy_helm_release() {
     done
   fi
 
+  # Auto-load values.override.yaml from chart/ or project root if present
+  local auto_override_files=()
+  for cand_ov in "${chart}/values.override.yaml" "${work_dir}/values.override.yaml"; do
+    if [[ -f "${cand_ov}" ]]; then
+      local abs_ov
+      abs_ov="$(cd "$(dirname "${cand_ov}")" && pwd)/$(basename "${cand_ov}")"
+      if [[ " ${auto_override_files[*]} " != *" ${abs_ov} "* ]]; then
+        auto_override_files+=("${abs_ov}")
+      fi
+    fi
+  done
+
+  # Resolve explicit CLI -f / --values files
+  local cli_value_files=()
+  for vf in "${HELM_VALUE_FILES[@]}"; do
+    local resolved_vf=""
+    if [[ -f "${vf}" ]]; then
+      resolved_vf="$(cd "$(dirname "${vf}")" && pwd)/$(basename "${vf}")"
+    elif [[ -f "${work_dir}/${vf}" ]]; then
+      resolved_vf="$(cd "$(dirname "${work_dir}/${vf}")" && pwd)/$(basename "${vf}")"
+    elif [[ -f "${chart}/${vf}" ]]; then
+      resolved_vf="$(cd "$(dirname "${chart}/${vf}")" && pwd)/$(basename "${vf}")"
+    else
+      log_error "Helm values override file not found: ${vf}"
+      exit 1
+    fi
+    cli_value_files+=("${resolved_vf}")
+  done
+
+  for ov_file in "${auto_override_files[@]}"; do
+    if [[ " ${cli_value_files[*]} " != *" ${ov_file} "* ]]; then
+      log_info "Auto-applying Helm override file: ${ov_file}"
+      helm_args+=(-f "${ov_file}")
+    fi
+  done
+
+  for cli_vf in "${cli_value_files[@]}"; do
+    log_info "Applying CLI Helm values file: ${cli_vf}"
+    helm_args+=(-f "${cli_vf}")
+  done
+
   # Inject cluster global.imageRegistry from ./config/nodes.env before explicit overrides
   local reg_host="${REGISTRY_HOST:-registry.local.cluster}"
   local reg_port="${REGISTRY_PORT:-5000}"
@@ -366,6 +557,14 @@ deploy_helm_release() {
       fi
     done
   fi
+
+  # Apply CLI --set and --set-string last for highest precedence (do not echo secret values)
+  for s_arg in "${HELM_SET_ARGS[@]}"; do
+    helm_args+=(--set "${s_arg}")
+  done
+  for ss_arg in "${HELM_SET_STRING_ARGS[@]}"; do
+    helm_args+=(--set-string "${ss_arg}")
+  done
 
   if [[ "${wait_flag}" == "true" ]]; then
     helm_args+=(--wait --timeout "${timeout_val}")
@@ -617,4 +816,6 @@ main() {
   fi
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  main "$@"
+fi

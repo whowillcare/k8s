@@ -78,7 +78,7 @@ Subsystems & Commands:
                           Options: --bump <patch|minor|major>, --git-sha, --tag <val>
 
   deploy <dir|git-url>    Deploy local folder or Git repo (Kustomize or Helm + on-demand build + tunnel)
-                          Options: -o <overlay>, -n <namespace>, --build, --skip-build, --tunnel, --no-tunnel, --hostname <fqdn>
+                          Options: -o <overlay>, -n <namespace>, -f <values.yaml>, --set <k=v>, --set-string <k=v>, --build, --skip-build, --tunnel, --no-tunnel, --hostname <fqdn>
 
   undeploy <dir|git-url>  Remove Kustomize/Helm resources and Cloudflare Tunnel routes
                           Options: -o <overlay>, -n <namespace>, --keep-tunnel, --hostname <fqdn>

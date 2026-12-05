@@ -83,6 +83,14 @@ Subsystems & Commands:
   undeploy <dir|git-url>  Remove Kustomize/Helm resources and Cloudflare Tunnel routes
                           Options: -o <overlay>, -n <namespace>, --keep-tunnel, --hostname <fqdn>
 
+  backup
+    init [options]        Plug in scheduled backups (--scheduler host-cron|k8s-cronjob, --schedule)
+    disable [options]     Remove scheduled backup hooks cleanly
+    run [options]         Create backup archive (-n <ns>, --include-pvc-data, --encrypt)
+    restore <file|latest> Restore K8s config & Longhorn volumes (--dry-run, -n <ns>, --yes)
+    list | inspect <file> List local/Longhorn backups or inspect archive manifest
+    status                Show backup schedule, Longhorn BackupTarget, & latest archive
+
 Examples:
   $(basename "$0") setup discovery
   $(basename "$0") pod logs -n "spider.*" "parser.*"
@@ -238,6 +246,10 @@ case "${SUBSYSTEM}" in
 
   undeploy)
     "${PROJECT_ROOT}/scripts/deploy/undeploy_app.sh" "$@"
+    ;;
+
+  backup)
+    "${PROJECT_ROOT}/scripts/backup/manage_backup.sh" "$@"
     ;;
 
   -h|--help|"")

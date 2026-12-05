@@ -33,7 +33,8 @@ All agent artifacts, skills, and engineering specifications reside in `./.agents
 │           └── SKILL.md
 ├── config/                                 # Configuration templates & environments
 │   ├── nodes.env.example                   # Node inventory, SSH access, CIDR subnets
-│   └── dns.env.example                     # Cloudflare API token, domain, tunnel & ACME email
+│   ├── dns.env.example                     # Cloudflare API token, domain, tunnel & ACME email
+│   └── backup.env.example                  # Optional K8s + Longhorn backup schedule & target
 ├── manifests/                              # Declarative K8s manifests
 │   ├── base/                               # Longhorn, Registry, F5 NGINX Ingress, Cert-manager
 │   ├── cert-manager/                       # ACME ClusterIssuers (HTTP-01 & DNS-01) & TLS Ingresses
@@ -41,6 +42,7 @@ All agent artifacts, skills, and engineering specifications reside in `./.agents
 ├── scripts/                                # Platform automation scripts
 │   ├── setup/                              # Provisioning and node preparation
 │   ├── storage/                            # Longhorn deployment & health checks
+│   ├── backup/                             # Pluggable scheduled K8s & Longhorn backup/restore
 │   ├── registry/                           # Registry deployment & image pruner/GC
 │   ├── ingress/                            # F5 NGINX Ingress, Dual-Zone mTLS/IP ACL, ACME & Cloudflare Tunnel
 │   ├── helper/                             # Regex pod operations (logs, exec, cp) & node SSH runner
@@ -241,6 +243,31 @@ kubectl get certificate -A
 kubectl describe certificate <cert-name> -n <namespace>
 kubectl get orders,challenges -A
 kubectl describe challenge <challenge-name> -n <namespace>
+```
+
+---
+
+## 6. Optional Pluggable Backup & Restore (K8s Config + Longhorn)
+
+Configure `./config/backup.env` from `./config/backup.env.example` (supports optional AES-256 encryption, self-contained `--include-pvc-data` tarballs, or native Longhorn S3/NFS/CIFS `BackupTarget` + `RecurringJob` schedules):
+
+```bash
+# 1. Plug in scheduled backups (host-cron or in-cluster k8s-cronjob + optional Longhorn target)
+./bin/k8s-ctl backup init --scheduler host-cron --schedule "0 2 * * *" --include-pvc-data
+
+# 2. Run an immediate backup (add --include-helm-secrets --include-local-config for full fresh-cluster DR)
+./bin/k8s-ctl backup run --include-pvc-data --include-helm-secrets --include-local-config --encrypt
+
+# 3. Inspect or list backups
+./bin/k8s-ctl backup list
+./bin/k8s-ctl backup inspect latest
+
+# 4. Dry-run or full restore (auto-rewrites old private registry IPs, preserves existing StorageClasses)
+./bin/k8s-ctl backup restore latest --dry-run
+./bin/k8s-ctl backup restore ./backups/k8s-backup-20261204-020000.tar.gz --restore-local-config --yes
+
+# 5. Unplug / disable scheduled backups cleanly
+./bin/k8s-ctl backup disable
 ```
 
 

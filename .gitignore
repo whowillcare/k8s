@@ -35,6 +35,7 @@ config/ssh/
 # --- Local Repository Caches & Build Artifacts ---
 .cache/
 .last_built_image
+backups/
 scratch/
 tmp/
 /dist/

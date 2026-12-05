@@ -169,6 +169,15 @@ All specifications, architectural blueprints, and operational artifacts are cons
 ./bin/k8s-ctl expose modify <fqdn> --to-dns <new-fqdn> --port 8080
 ./bin/k8s-ctl expose remove <fqdn>
 ./bin/k8s-ctl expose list
+
+# Optional Pluggable Backup & Restore (K8s Configuration + Longhorn Storage, reads ./config/backup.env)
+./bin/k8s-ctl backup init --scheduler host-cron --schedule "0 2 * * *" --include-pvc-data
+./bin/k8s-ctl backup run --include-pvc-data --include-helm-secrets --include-local-config --encrypt
+./bin/k8s-ctl backup inspect latest
+./bin/k8s-ctl backup restore latest --dry-run
+./bin/k8s-ctl backup restore latest --restore-local-config --yes
+./bin/k8s-ctl backup disable
+./bin/k8s-ctl backup status
 ```
 
 ---
@@ -176,6 +185,7 @@ All specifications, architectural blueprints, and operational artifacts are cons
 ## 5. Key Relative Paths Reference
 - Node Inventory: `./config/nodes.env`
 - DNS & Cloudflare Env: `./config/dns.env` (template: `./config/dns.env.example`)
+- Backup & Restore Env: `./config/backup.env` (template: `./config/backup.env.example`)
 - Platform Config: `./config/cluster.config.yaml`
 - Longhorn Manifests: `./manifests/base/longhorn/`
 - Registry Manifests: `./manifests/base/registry/`

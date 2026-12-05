@@ -50,7 +50,7 @@ banner() {
  |_|\_\___/|___/  \___|\__|_____|
   Kubernetes & K3s Platform Engine
 EOF
-  echo -e "${RESET}"
+  echo -e "${RESET}" >&2
 }
 
 # Load environment configuration file
@@ -68,6 +68,18 @@ load_nodes_config() {
 # Load DNS / Cloudflare / ACME environment configuration file
 load_dns_config() {
   local env_file="${1:-${DNS_ENV_FILE:-${PROJECT_ROOT}/config/dns.env}}"
+  if [[ -f "${env_file}" ]]; then
+    # shellcheck disable=SC1090
+    source "${env_file}"
+    return 0
+  else
+    return 1
+  fi
+}
+
+# Load Backup & Restore configuration file
+load_backup_config() {
+  local env_file="${1:-${BACKUP_ENV_FILE:-${PROJECT_ROOT}/config/backup.env}}"
   if [[ -f "${env_file}" ]]; then
     # shellcheck disable=SC1090
     source "${env_file}"
